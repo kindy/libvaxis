@@ -54,6 +54,7 @@ pub const PosixTty = struct {
     pub fn init(buffer: []u8) !PosixTty {
         // Open our tty
         const fd = try posix.open("/dev/tty", .{ .ACCMODE = .RDWR }, 0);
+        // const fd = try posix.open("/dev/tty", .{ .ACCMODE = .RDWR }, 0);
 
         // Set the termios of the tty
         const termios = try makeRaw(fd);

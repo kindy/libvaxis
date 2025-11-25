@@ -276,7 +276,8 @@ pub fn queryTerminalSend(vx: *Vaxis, tty: *IoWriter) !void {
     // doesn't hurt to blindly use them
     // _ = try tty.write(ctlseqs.decrqm_focus);
     // _ = try tty.write(ctlseqs.decrqm_sync);
-    try tty.writeAll(ctlseqs.decrqm_sgr_pixels ++
+    try tty.writeAll(ctlseqs.save_cursor ++
+        ctlseqs.decrqm_sgr_pixels ++
         ctlseqs.decrqm_unicode ++
         ctlseqs.decrqm_color_scheme ++
         ctlseqs.in_band_resize_set ++
@@ -301,7 +302,8 @@ pub fn queryTerminalSend(vx: *Vaxis, tty: *IoWriter) !void {
         ctlseqs.xtversion ++
         ctlseqs.csi_u_query ++
         ctlseqs.kitty_graphics_query ++
-        ctlseqs.primary_device_attrs);
+        ctlseqs.primary_device_attrs ++
+        ctlseqs.restore_cursor);
 
     try tty.flush();
 }

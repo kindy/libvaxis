@@ -48,7 +48,7 @@ pub fn build(b: *std.Build) void {
     const example_option = b.option(Example, "example", "Example to run (default: text_input)") orelse .text_input;
     const example_step = b.step("example", "Run example");
     const example = b.addExecutable(.{
-        .name = "example",
+        .name = b.fmt("example-{s}", .{@tagName(example_option)}),
         .root_module = b.createModule(.{
             .root_source_file = b.path(
                 b.fmt("examples/{s}.zig", .{@tagName(example_option)}),
@@ -63,6 +63,9 @@ pub fn build(b: *std.Build) void {
 
     const example_run = b.addRunArtifact(example);
     example_step.dependOn(&example_run.step);
+
+    const example_install = b.step("example-install", "install example");
+    example_install.dependOn(&(b.addInstallArtifact(example, .{}).step));
 
     // Tests
     const tests_step = b.step("test", "Run tests");

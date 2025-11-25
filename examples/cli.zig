@@ -27,7 +27,9 @@ pub fn main() !void {
     try loop.start();
     defer loop.stop();
 
+    // try vx.enterAltScreen(tty.writer());
     try vx.queryTerminal(tty.writer(), 1 * std.time.ns_per_s);
+    // try vx.exitAltScreen(tty.writer());
 
     var text_input = TextInput.init(alloc);
     defer text_input.deinit();
@@ -65,7 +67,7 @@ pub fn main() !void {
                     }
                 } else if (key.matches(vaxis.Key.enter, .{}) or key.matches('j', .{ .ctrl = true })) {
                     if (selected_option) |i| {
-                        log.err("enter", .{});
+                        // log.err("enter", .{});
                         try text_input.insertSliceAtCursor(options[i]);
                         selected_option = null;
                     }
@@ -82,18 +84,37 @@ pub fn main() !void {
 
         const win = vx.window();
         win.clear();
-
-        text_input.draw(win);
+        const h = 3;
+        const twin = win.child(.{
+            .border = .{ .where = .all },
+            .height = h,
+        });
+        text_input.draw(twin);
+        var buf: [20]u8 = undefined;
+        const n = text_input.buf.realLength();
+        const max = 10;
+        const txt = try std.fmt.bufPrint(&buf, " {d}/{d} ", .{ n, max });
+        _ = win.printSegment(.{
+            .text = txt,
+            .style = .{
+                .fg = if (n > max) .{ .index = 1 } else .default,
+            },
+        }, .{
+            .row_offset = 2,
+            .col_offset = win.width - 8,
+        });
 
         if (selected_option) |i| {
             win.hideCursor();
+            const swin = win.child(.{
+                .y_off = h,
+            });
             for (options, 0..) |opt, j| {
-                log.err("i = {d}, j = {d}, opt = {s}", .{ i, j, opt });
                 var seg = [_]vaxis.Segment{.{
                     .text = opt,
                     .style = if (j == i) .{ .reverse = true } else .{},
                 }};
-                _ = win.print(&seg, .{ .row_offset = @intCast(j + 1) });
+                _ = swin.print(&seg, .{ .row_offset = @intCast(j) });
             }
         }
         try vx.render(tty.writer());

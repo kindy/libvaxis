@@ -7,6 +7,30 @@ const Terminal = @import("Terminal.zig");
 
 const posix = std.posix;
 
+const log = std.log.scoped(.vt_cmd);
+
+// from ghostty src/pty.zig
+extern "c" fn setsid() std.c.pid_t;
+// https://github.com/ziglang/zig/issues/13277
+// Once above is fixed, use `c.TIOCSCTTY`
+const TIOCSCTTY = if (builtin.os.tag == .macos) 536900705 else c.TIOCSCTTY;
+const TIOCSWINSZ = if (builtin.os.tag == .macos) 2148037735 else c.TIOCSWINSZ;
+const TIOCGWINSZ = if (builtin.os.tag == .macos) 1074295912 else c.TIOCGWINSZ;
+const c = switch (builtin.os.tag) {
+    .macos => @cImport({
+        @cInclude("sys/ioctl.h"); // ioctl and constants
+        @cInclude("util.h"); // openpty()
+    }),
+    .freebsd => @cImport({
+        @cInclude("termios.h"); // ioctl and constants
+        @cInclude("libutil.h"); // openpty()
+    }),
+    else => @cImport({
+        @cInclude("sys/ioctl.h"); // ioctl and constants
+        @cInclude("pty.h");
+    }),
+};
+
 argv: []const []const u8,
 
 working_directory: ?[]const u8,
@@ -25,18 +49,29 @@ pub fn spawn(self: *Command, allocator: std.mem.Allocator) !void {
     const arena = arena_allocator.allocator();
 
     const argv_buf = try arena.allocSentinel(?[*:0]const u8, self.argv.len, null);
-    for (self.argv, 0..) |arg, i| argv_buf[i] = (try arena.dupeZ(u8, arg)).ptr;
+    for (self.argv, 0..) |arg, i| {
+        log.info("spawn.arg: {s}\n", .{arg});
+        argv_buf[i] = (try arena.dupeZ(u8, arg)).ptr;
+    }
 
     const envp = try createEnvironFromMap(arena, self.env_map);
 
     const pid = try std.posix.fork();
+    log.info("after fork pid:{d}", .{std.c.getpid()});
     if (pid == 0) {
         // we are the child
-        _ = std.os.linux.setsid();
+        log.info("child", .{});
 
-        // set the controlling terminal
-        var u: c_uint = std.posix.STDIN_FILENO;
-        if (posix.system.ioctl(self.pty.tty.handle, posix.T.IOCSCTTY, @intFromPtr(&u)) != 0) return error.IoctlError;
+        if (setsid() < 0) return error.ProcessGroupFailed;
+
+        // set controlling terminal
+        switch (posix.errno(c.ioctl(self.pty.tty.handle, TIOCSCTTY, @as(c_ulong, 0)))) {
+            .SUCCESS => {},
+            else => |err| {
+                log.err("error setting controlling terminal errno={}", .{err});
+                return error.SetControllingTerminalFailed;
+            },
+        }
 
         // set up io
         try posix.dup2(self.pty.tty.handle, std.posix.STDIN_FILENO);
@@ -53,8 +88,10 @@ pub fn spawn(self: *Command, allocator: std.mem.Allocator) !void {
         // exec
         const err = std.posix.execvpeZ(argv_buf.ptr[0].?, argv_buf.ptr, envp);
         _ = err catch {};
+        return;
     }
 
+    log.info("parent got pid {d}", .{pid});
     // we are the parent
     self.pid = @intCast(pid);
 
@@ -77,6 +114,8 @@ pub fn spawn(self: *Command, allocator: std.mem.Allocator) !void {
 
 fn handleSigChild(_: c_int) callconv(.c) void {
     const result = std.posix.waitpid(-1, 0);
+
+    std.log.info("cmd pid {d} exit code {d}", .{ result.pid, result.status });
 
     Terminal.global_vt_mutex.lock();
     defer Terminal.global_vt_mutex.unlock();

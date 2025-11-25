@@ -65,6 +65,9 @@ pub const ind = "\n";
 pub const cuf = "\x1b[{d}C";
 pub const cub = "\x1b[{d}D";
 
+pub const save_cursor = "\x1b7";
+pub const restore_cursor = "\x1b8";
+
 // Erase
 pub const erase_below_cursor = "\x1b[J";
 
